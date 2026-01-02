@@ -1,0 +1,191 @@
+// This is your Prisma schema file
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  username      String    @unique
+  email         String    @unique
+  passwordHash  String?
+  displayName   String?
+  bio           String?
+  avatarUrl     String?
+  
+  // OAuth fields
+  googleId      String?   @unique
+  twitterId     String?   @unique
+  
+  // Reputation & stats
+  reputationScore Int     @default(0)
+  totalJokesSubmitted Int @default(0)
+  totalVotesReceived Int  @default(0)
+  
+  // Account status
+  isVerified    Boolean   @default(false)
+  isModerator   Boolean   @default(false)
+  isBanned      Boolean   @default(false)
+  banReason     String?
+  bannedAt      DateTime?
+  banExpiresAt  DateTime?
+  
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  
+  // Relations
+  jokes         Joke[]
+  votes         Vote[]
+  reports       Report[]  @relation("ReportedBy")
+  warnings      Warning[]
+  
+  @@index([username])
+  @@index([email])
+  @@index([reputationScore])
+}
+
+model Category {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  icon        String?   // Emoji
+  
+  displayOrder Int      @default(0)
+  isActive    Boolean   @default(true)
+  
+  createdAt   DateTime  @default(now())
+  
+  // Relations
+  jokes       Joke[]
+  
+  @@index([slug])
+}
+
+model Joke {
+  id          String    @id @default(uuid())
+  userId      String
+  categoryId  Int?
+  
+  // Content
+  content     String
+  contentHash String    @unique // SHA-256 for duplicate detection
+  
+  // AI scoring
+  aiScore     Float?
+  
+  // Engagement metrics (denormalized for performance)
+  upvotesCount   Int    @default(0)
+  downvotesCount Int    @default(0)
+  netScore       Int    @default(0)
+  viewsCount     Int    @default(0)
+  sharesCount    Int    @default(0)
+  
+  // Moderation
+  isApproved     Boolean @default(true)
+  isFeatured     Boolean @default(false)
+  moderationNotes String?
+  
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  
+  // Computed fields
+  weekYear    String    // Format: "2026-01" for weekly rankings
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  votes       Vote[]
+  reports     Report[]
+  
+  @@index([userId])
+  @@index([categoryId])
+  @@index([netScore])
+  @@index([createdAt])
+  @@index([weekYear, netScore])
+  @@index([contentHash])
+}
+
+model Vote {
+  id        String    @id @default(uuid())
+  userId    String
+  jokeId    String
+  
+  value     Int       // 1 for upvote, -1 for downvote
+  weight    Float     @default(1.0) // Based on user reputation
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joke      Joke      @relation(fields: [jokeId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, jokeId])
+  @@index([jokeId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Report {
+  id          String    @id @default(uuid())
+  jokeId      String
+  reporterId  String
+  
+  reason      String    // 'spam', 'hate_speech', 'plagiarism', 'offensive', 'other'
+  details     String?
+  
+  // Moderation workflow
+  status      String    @default("pending") // 'pending', 'reviewed', 'dismissed', 'actioned'
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  moderatorNotes String?
+  
+  createdAt   DateTime  @default(now())
+  
+  // Relations
+  joke        Joke      @relation(fields: [jokeId], references: [id], onDelete: Cascade)
+  reporter    User      @relation("ReportedBy", fields: [reporterId], references: [id], onDelete: Cascade)
+  
+  @@unique([reporterId, jokeId, status])
+  @@index([jokeId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Warning {
+  id        String    @id @default(uuid())
+  userId    String
+  reason    String
+  
+  createdAt DateTime  @default(now())
+  
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model WeeklyRanking {
+  id          String    @id @default(uuid())
+  weekYear    String    // "2026-01"
+  jokeId      String
+  rank        Int
+  netScore    Int
+  
+  computedAt  DateTime  @default(now())
+  
+  @@unique([weekYear, jokeId])
+  @@index([weekYear, rank])
+}
